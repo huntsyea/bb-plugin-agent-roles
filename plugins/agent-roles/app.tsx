@@ -9,6 +9,7 @@
 //   /plugins/agent-roles/roles/runs/<id>  one run
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
+import type { ExperimentalThreadHeaderRowProps } from "@get-bb/plugin-sdk/app";
 import {
   ThreadChat,
   definePluginApp,
@@ -345,14 +346,15 @@ function RoleDirective({ attributes }: { attributes: Readonly<Record<string, str
   return <RoleCard role={role} taskKey={attributes.task ?? null} />;
 }
 
-function ThreadRoleBadge({ threadId, isCompactViewport }: { threadId: string; projectId: string; isCompactViewport: boolean }) {
+/** The thread's agent role, under its header (SDK: `experimental_threadHeaderRow`). */
+function ThreadRoleRow({ threadId }: ExperimentalThreadHeaderRowProps) {
   const rpc = useRpc<typeof rpcContract>();
   const [info, setInfo] = useState<Awaited<ReturnType<typeof rpc.call<"thread_role">>> | undefined>(undefined);
   useEffect(() => {
     rpc.call("thread_role", { threadId }).then(setInfo).catch(() => setInfo(null));
   }, [rpc, threadId]);
   if (!info) return null;
-  return <RoleCard role={{ name: info.roleName, slug: info.roleSlug, description: info.description, color: info.color, instructions: info.instructions }} taskKey={info.taskKey} compact={isCompactViewport} />;
+  return <div className="px-4 pt-2"><RoleCard role={{ name: info.roleName, slug: info.roleSlug, description: info.description, color: info.color, instructions: info.instructions }} taskKey={info.taskKey} /></div>;
 }
 
 function RoleJobs({ roles, refreshKey }: { roles: Role[]; refreshKey: number }) {
@@ -1006,7 +1008,7 @@ function RootPage() {
 
 export default definePluginApp((app) => {
   app.slots.messageDirective({ id: "agent-role", component: RoleDirective });
-  app.slots.experimental_threadHeaderAction({ id: "role-badge", title: "Agent role", component: ThreadRoleBadge });
+  app.slots.experimental_threadHeaderRow({ id: "role-badge", component: ThreadRoleRow });
   app.slots.navPanel({
     id: "roles",
     title: "Agent roles",
