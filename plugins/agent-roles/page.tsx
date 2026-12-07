@@ -1,5 +1,6 @@
-// The Agent roles page: roles, teams and runs. app.tsx loads this module with
-// `experimental_lazy` when the panel first opens, so none of it loads at startup.
+// The Agent roles page: roles, teams and runs. app.tsx defers this module with
+// `experimental_lazy`: bb fetches and evaluates it once startup settles (idle
+// prefetch), so it stays out of the entry rather than never loading at startup.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import {
@@ -948,4 +949,3 @@ function RunDetail({ id, onBack }: { id: string; onBack: () => void }) {
 export function AgentRolesPage() {
   return <div className="h-full min-h-0 flex-1 overflow-y-auto"><div className="mx-auto box-border w-full max-w-3xl px-5 pb-16 pt-6 md:px-8 md:pt-8"><RolesView /></div></div>;
 }
-

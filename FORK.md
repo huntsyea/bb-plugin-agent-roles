@@ -40,11 +40,13 @@ SDK breaks and adoptions, one line each:
   an `experimental_threadHeaderRow` under the thread header, which takes no
   space when the thread has no role (a header *action* would have made the
   passive, expandable badge a button that must run something). — `app.tsx`
-- The Agent roles page loads with `experimental_lazy`: `app.js` went from
-  49.5 kB to 1.2 kB and the page is a 41 kB chunk loaded when the panel first
-  opens. `RoleCard` and the role colour dots moved to `role-card.tsx` so the
-  entry and the page share them without an import cycle. — `app.tsx`,
-  `page.tsx`, `role-card.tsx`
+- The Agent roles page is deferred with `experimental_lazy`: `app.js` went from
+  49.5 kB to 1.2 kB and the page is a 41 kB chunk outside the entry. bb fetches
+  and evaluates lazy chunks once startup settles (idle prefetch), so the code
+  still loads in a session that never opens the page; the saving is that it is
+  not part of the entry bb loads at startup. `RoleCard` and the role colour
+  dots moved to `role-card.tsx` so the entry and the page share them without an
+  import cycle. — `app.tsx`, `page.tsx`, `role-card.tsx`
 - Failed requests show `experimental_showErrorToast`, which gives bb's own
   title and description (server message without the `HTTP <status>:` prefix,
   wording for network and lifecycle failures) instead of the raw message. RPC

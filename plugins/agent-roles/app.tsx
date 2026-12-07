@@ -5,8 +5,9 @@
 //   the open thread's agent role, under its header → ThreadRoleRow
 //   /plugins/agent-roles/roles                 → the page (roles, teams, runs)
 //
-// The page is the plugin's heaviest code, so it loads on first open
-// (`experimental_lazy`); the entry keeps only the two thread surfaces above.
+// The page is the plugin's heaviest code, so it is deferred with
+// `experimental_lazy`: bb fetches and evaluates it once startup settles, not in
+// the entry. The entry keeps only the two thread surfaces above.
 import { useEffect, useState } from "react";
 import {
   definePluginApp,
