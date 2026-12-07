@@ -11,15 +11,53 @@ The `upstream` remote is fetch-only (push is disabled).
 
 ## Requirements and install notes — 2026-10-20
 
-All 13 plugin manifests require BB `>=0.43` and Plugin SDK `>=0.4.87`,
-consistent with their README requirement lines. The root manifest declares
-Node `>=22.18`; upstream READMEs specify Node 22.19+ for development, a
-stricter documented prerequisite. Keep that development prerequisite.
+When this fork was taken, all 13 plugin manifests required BB `>=0.43` and
+Plugin SDK `>=0.4.87`, consistent with their README requirement lines. Since
+BBP-79 (2026-12-05) the two plugins we install — `plugins/agent-roles` and
+`plugins/role-picker` — require BB `>=0.51.0` and Plugin SDK `>=0.6.216`, and
+their README badges and requirement lines say so. The other eleven manifests
+are upstream's, stay pinned to `>=0.43` / `>=0.4.87`, and are not installed.
+The root manifest declares Node `>=22.18`; upstream READMEs specify Node
+22.19+ for development, a stricter documented prerequisite. Keep that
+development prerequisite.
 
 The upstream README install examples select upstream packages. The local
 agent-roles installation uses this fork's `plugins/agent-roles` directory.
 Keep upstream README and AGENTS.md identities intact; this file records the
 fork name, origin, and local installation.
+
+## Plugin SDK 0.6.216 and bb 0.51 (BBP-79)
+
+Repinned both plugins with `bb plugin types .` and raised `engines.bbPluginSdk`
+to `>=0.6.216` and `engines.bb` to `>=0.51.0`. `bb plugin types --check`,
+`tsc --noEmit`, the tests and `bb plugin build` pass in a `sync/BBP-79`
+worktree; nothing was reloaded or installed from there. `@get-bb/plugin-sdk`
+stays a devDependency in both plugins.
+
+SDK breaks and adoptions, one line each:
+
+- `experimental_threadHeaderAction` is retired: the thread's agent role is now
+  an `experimental_threadHeaderRow` under the thread header, which takes no
+  space when the thread has no role (a header *action* would have made the
+  passive, expandable badge a button that must run something). — `app.tsx`
+- The Agent roles page loads with `experimental_lazy`: `app.js` went from
+  49.5 kB to 1.2 kB and the page is a 41 kB chunk loaded when the panel first
+  opens. `RoleCard` and the role colour dots moved to `role-card.tsx` so the
+  entry and the page share them without an import cycle. — `app.tsx`,
+  `page.tsx`, `role-card.tsx`
+- Failed requests show `experimental_showErrorToast`, which gives bb's own
+  title and description (server message without the `HTTP <status>:` prefix,
+  wording for network and lifecycle failures) instead of the raw message. RPC
+  validation errors still show their per-field issues. — `page.tsx`
+- The plugin's own cuts use `experimental_sliceUtf16Head`, so a thread title,
+  CLI listing, job title or job comment never ends in half an emoji. —
+  `server.ts`, `role-jobs.ts`
+
+Deliberately not adopted: `experimental_useRpcQuery` / `experimental_useRpcMutation`.
+The page reads through the plugin's own realtime channels (`roles-changed`,
+`runs-changed`) and the runs list polls while a run is open; moving to SDK live
+reads needs `bb.rpc.experimental_invalidate` tags in the server code, which
+changes when data refreshes rather than removing a defect.
 
 ## Our changes
 

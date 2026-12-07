@@ -3,7 +3,7 @@
 # Role Picker
 
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![BB](https://img.shields.io/badge/bb-0.43%2B-blue)](https://getbb.app)
+[![BB](https://img.shields.io/badge/bb-0.51%2B-blue)](https://getbb.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Choose a role beside the composer and send your message normally. Bring specialist instructions into the thread you are already working in.
@@ -61,11 +61,11 @@ bb plugin update role-picker
 
 ## Requirements
 
-BB **0.43+** and Plugin SDK **0.6.79+**.
+BB **0.51+** and Plugin SDK **0.6.216+**.
 
 Works independently. The optional **Agent Roles** companion adds custom specialists; it is not required. Each provider uses your existing account and quota.
 
-The current implementation uses a scoped content script around BB’s message submission routes because SDK 0.4.87 has no submit middleware. Recheck compatibility after BB updates. Composer actions are hidden in compact mode.
+The current implementation uses a scoped content script around BB’s message submission routes because the Plugin SDK has no submit middleware (0.6.216 still has none). Recheck compatibility after BB updates. Composer actions are hidden in compact mode.
 
 <details>
 <summary>Behavior, data and limits</summary>

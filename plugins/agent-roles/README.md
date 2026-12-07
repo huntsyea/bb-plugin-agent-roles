@@ -3,7 +3,7 @@
 # Agent Roles
 
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](package.json)
-[![BB](https://img.shields.io/badge/bb-0.43%2B-blue)](https://getbb.app)
+[![BB](https://img.shields.io/badge/bb-0.51%2B-blue)](https://getbb.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Define reusable specialists with clear instructions and execution preferences. Start focused work, or share profiles with optional companion plugins.
@@ -55,7 +55,7 @@ bb plugin update agent-roles
 
 ## Requirements
 
-BB **0.43+** and Plugin SDK **0.6.79+**.
+BB **0.51+** and Plugin SDK **0.6.216+**.
 
 Running agents requires configured BB providers and uses their account quotas. Task jobs integrate with the bundled Tasks plugin. The optional [Role Picker](../role-picker/README.md) companion applies roles in the current composer.
 
