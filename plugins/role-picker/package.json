@@ -64,6 +64,7 @@
     "app.tsx",
     "host.ts",
     "*.ts",
+    "*.tsx",
     "*.css",
     "components",
     "lib",
@@ -72,6 +73,7 @@
     "dist/*.js",
     "dist/*.css",
     "dist/*.meta.json",
+    "dist/chunks",
     "README.md",
     "PLUGIN_OVERVIEW.md",
     "LICENSE"
