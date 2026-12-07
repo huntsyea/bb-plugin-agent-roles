@@ -2,9 +2,8 @@
 // icon another plugin registered — so this plugin bundles no icon set: the old
 // vendored renderer (icon-extended.tsx, icon-registry.ts) and the ~100 MB
 // hugeicons packages it imported are gone. See frontend-hooks-and-ui.md.
-import type { CSSProperties } from "react";
-// The import alias only capitalizes it for JSX; the SDK name is unchanged.
-import { experimental_Icon as HostIcon } from "@get-bb/plugin-sdk/app";
+import { createElement, type CSSProperties } from "react";
+import { experimental_Icon } from "@get-bb/plugin-sdk/app";
 
 export interface IconProps {
   name: string;
@@ -20,5 +19,6 @@ export interface IconProps {
 export type IconName = string;
 
 export function Icon({ name, fallback = "Zap", ...props }: IconProps) {
-  return <HostIcon name={name} fallback={fallback} {...props} />;
+  // createElement keeps the SDK's experimental_ name visible; JSX would need a capitalized alias.
+  return createElement(experimental_Icon, { name, fallback, ...props });
 }
