@@ -54,6 +54,23 @@ SDK breaks and adoptions, one line each:
 - The plugin's own cuts use `experimental_sliceUtf16Head`, so a thread title,
   CLI listing, job title or job comment never ends in half an emoji. —
   `server.ts`, `role-jobs.ts`
+- Icons are drawn through the host (`experimental_Icon`): the vendored renderer,
+  `icon-extended.tsx`, `icon-registry.ts` and the two `@hugeicons/*` runtime
+  dependencies are gone, so a Git install no longer pulls the hugeicons set and
+  each plugin no longer keeps a private icon registry. Every name either plugin
+  draws was checked against bb 0.51's own icon map first (55 core + 125
+  extended names): `ArrowRight`, `ArrowUpRight`, `Check`, `ChevronLeft`, `Code`,
+  `Copy`, `Edit`, `Layers`, `Loading`, `MessageSquare`, `Play`, `Plus`,
+  `RotateCcw`, `Star`, `Trash2`, `X`, plus the fallback `Zap` and the nav icon
+  `UserRound` — all present, none substituted. Agent Roles' frontend drops from
+  168,299 B to 46,371 B (the 110 kB hugeicons chunk and the 7 kB
+  `icon-extended` chunk are gone); Role Picker's bundle is byte-identical
+  because its entry never rendered an `Icon`. — `components/ui/icon.tsx` in
+  both plugins
+- The npm package lists ship what the build emits: `*.tsx` and `dist/chunks`
+  were missing, so a packed Agent Roles could not load its frontend. Both
+  `files` lists now carry every chunk named in `dist/app.meta.json`. —
+  `package.json` in both plugins
 
 Deliberately not adopted: `experimental_useRpcQuery` / `experimental_useRpcMutation`.
 The page reads through the plugin's own realtime channels (`roles-changed`,
