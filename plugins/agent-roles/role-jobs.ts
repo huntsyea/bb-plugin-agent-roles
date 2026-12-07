@@ -3,6 +3,7 @@
 // posts a role thread's answer back to its job. It reaches the builtin Tasks
 // plugin only through a `bb tasks … --json` runner: tasks-cli.ts runs the real
 // CLI; tests use an in-memory one.
+import { experimental_sliceUtf16Head } from "@get-bb/plugin-sdk";
 import type { BbTasksRunner } from "./tasks-cli";
 import type { PlacementRequest } from "./placement";
 
@@ -81,7 +82,7 @@ export function makeRoleJobs(deps: RoleJobsDeps) {
       const label = ROLE_LABEL_PREFIX + role.slug;
       await ensureLabel(proj, label);
       const firstLine = prompt.split("\n").find((l) => l.trim())?.trim() ?? prompt;
-      const title = `[${role.name}] ${firstLine.slice(0, 100)}`;
+      const title = `[${role.name}] ${experimental_sliceUtf16Head(firstLine, 100)}`;
       const task = (await run(["create", "--project", proj, "--title", title, "--description", prompt, "--label", label])).task as TaskRecord;
       return { key: task.key, title: task.title };
     },
@@ -128,7 +129,7 @@ export function makeRoleJobs(deps: RoleJobsDeps) {
       const hash = String(text.length) + ":" + text.slice(0, 64);
       if (row.lastReportHash === hash) return;
       try {
-        const body = text.length > 6000 ? text.slice(0, 6000) + "\n\n[…truncated; full answer in the thread]" : text;
+        const body = text.length > 6000 ? experimental_sliceUtf16Head(text, 6000) + "\n\n[…truncated; full answer in the thread]" : text;
         await run(["comment", row.taskKey, "--body", `**${row.roleName ?? "Agent"}** (thread ${threadId}):\n\n${body}`]);
         deps.threads.setReportHash(threadId, hash);
       } catch (cause) {

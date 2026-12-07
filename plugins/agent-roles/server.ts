@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import { watch as fsWatch, type FSWatcher } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve as resolvePath } from "node:path";
-import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
+import { defineRpcContract, experimental_sliceUtf16Head, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import {
   PERMISSION_MODES,
@@ -784,7 +784,7 @@ export async function agentRoles(bb: BbPluginApi, options: { tasksRunner?: BbTas
   async function spawnRole(input: SpawnInput): Promise<string> {
     const role = findRole(input.roleSlug);
     if (!role) throw new Error(`No role "${input.roleSlug}". Run "bb role list".`);
-    const title = input.title ?? `[${role.name}] ${input.taskKey ? input.taskKey + " · " : ""}${input.prompt.split("\n")[0]!.slice(0, 80)}`;
+    const title = input.title ?? `[${role.name}] ${input.taskKey ? input.taskKey + " · " : ""}${experimental_sliceUtf16Head(input.prompt.split("\n")[0]!, 80)}`;
     const tuple =
       role.providerId && role.model
         ? { providerId: role.providerId, model: role.model, ...(role.reasoningLevel ? { reasoningLevel: role.reasoningLevel } : {}) }
@@ -1210,7 +1210,7 @@ export async function agentRoles(bb: BbPluginApi, options: { tasksRunner?: BbTas
       };
       const formatZod = (cause: unknown) => cause instanceof z.ZodError ? cause.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ") : cause instanceof Error ? cause.message : String(cause);
       const formatRun = (r: TeamRunWithSteps) => {
-        const lines = [`${r.id}  ${r.status.padEnd(11)} ${r.teamName}`, `  task: ${r.task.split("\n")[0]!.slice(0, 120)}`];
+        const lines = [`${r.id}  ${r.status.padEnd(11)} ${r.teamName}`, `  task: ${experimental_sliceUtf16Head(r.task.split("\n")[0]!, 120)}`];
         if (r.error) lines.push(`  error: ${r.error}`);
         for (const s of r.steps) {
           lines.push(`  ${s.status.padEnd(9)} ${s.stageTitle.padEnd(22)} ${s.roleName.padEnd(12)} ${s.threadId ?? ""}${s.error ? "  " + s.error : ""}`);
@@ -1307,7 +1307,7 @@ export async function agentRoles(bb: BbPluginApi, options: { tasksRunner?: BbTas
           }
           case "runs": {
             const runs = (runStmts.list.all(30) as RunRow[]).map(toRun);
-            return reply(runs, runs.map((r) => `${r.id}  ${r.status.padEnd(11)} ${new Date(r.startedAt).toISOString()}  ${r.teamName}  — ${r.task.split("\n")[0]!.slice(0, 80)}`).join("\n") || "No runs.");
+            return reply(runs, runs.map((r) => `${r.id}  ${r.status.padEnd(11)} ${new Date(r.startedAt).toISOString()}  ${r.teamName}  — ${experimental_sliceUtf16Head(r.task.split("\n")[0]!, 80)}`).join("\n") || "No runs.");
           }
           case "status": {
             const run = rest[0] ? getRun(rest[0]) : null;
