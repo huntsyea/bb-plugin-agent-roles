@@ -140,18 +140,20 @@ export function ComposerRolePicker() {
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            size={selected ? "sm" : "icon"}
             aria-label={selected ? `Agent role: ${selected.name}` : "Choose an agent role"}
             data-selected={Boolean(selected)}
             className={cn(
-              "h-8 min-w-8 max-w-[156px] gap-1.5 rounded-full text-xs font-normal",
-              selected ? "px-2.5 text-foreground" : "px-2 text-muted-foreground",
+              "rounded-md",
+              selected
+                ? "h-8 max-w-[156px] gap-1.5 px-2 text-xs font-normal max-md:pointer-coarse:h-10"
+                : "size-8 p-0 max-md:pointer-coarse:size-10",
             )}
           >
             {selected ? (
               <span className={cn("size-2 shrink-0 rounded-full", COLOR_DOT[selected.color])} />
             ) : (
-              <Icon name="UserRound" className="size-4 shrink-0" aria-hidden="true" />
+              <Icon name="Bot" className="size-4" aria-hidden="true" />
             )}
             {selected ? <span className="truncate">{selected.name}</span> : null}
           </Button>
