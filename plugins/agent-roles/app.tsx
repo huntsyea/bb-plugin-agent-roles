@@ -1,13 +1,14 @@
 // bb-plugin-agent-roles — frontend entry.
 //
-// Registers what bb shows on its own surfaces, and the nav panel:
-//   ::agent-role{slug="…"} message directives  → RoleDirective
+// Registers what bb shows on its own surfaces, the composer role picker, and the nav panel:
+//   ::agent-role{slug="…"} message directives      → RoleDirective
 //   the open thread's agent role, under its header → ThreadRoleRow
-//   /plugins/agent-roles/roles                 → the page (roles, teams, runs)
+//   composer action (New thread & open threads)    → ComposerRolePicker + mountBridge
+//   /plugins/agent-roles/roles                     → the page (roles, teams, runs)
 //
 // The page is the plugin's heaviest code, so it is deferred with
 // `experimental_lazy`: bb fetches and evaluates it once startup settles, not in
-// the entry. The entry keeps only the two thread surfaces above.
+// the entry. The entry keeps only the lightweight thread and composer surfaces.
 import { useCallback, useEffect, useState } from "react";
 import {
   definePluginApp,
@@ -17,8 +18,10 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import type { ExperimentalThreadHeaderRowProps } from "@get-bb/plugin-sdk/app";
 import type { Role, rpcContract } from "./server";
+import { ComposerRolePicker } from "./composer-role-picker";
 import { RoleCard } from "./role-card";
 import { ROLES_CHANGED, THREAD_ROLES_CHANGED } from "./shared";
+import { mountBridge } from "./submit-bridge";
 
 const PANEL_PATH = "roles";
 
@@ -56,6 +59,12 @@ function ThreadRoleRow({ threadId }: ExperimentalThreadHeaderRowProps) {
 }
 
 export default definePluginApp((app) => {
+  app.contentScripts.register({ id: "composer-role-submit", mount: mountBridge });
+  app.composer.customize({
+    id: "agent-role-picker",
+    scopes: ["thread", "new-thread"],
+    actions: [{ id: "choose-role", component: ComposerRolePicker }],
+  });
   app.slots.messageDirective({ id: "agent-role", component: RoleDirective });
   app.slots.experimental_threadHeaderRow({ id: "role-badge", component: ThreadRoleRow });
   app.slots.navPanel({

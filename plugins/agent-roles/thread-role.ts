@@ -100,6 +100,17 @@ export function taskContextNote(taskKey: string): string {
   return `You are working on task ${taskKey}. Read it with \`bb tasks show ${taskKey}\`; your final answer is posted there as a comment automatically.`;
 }
 
+/**
+ * One-shot agent-only transition note injected ONLY on the turn where the user
+ * adds, switches, or clears a role mid-thread. Never repeated on subsequent
+ * turns and never mutates the system prompt, preserving KV prefix caches.
+ */
+export function roleTransitionContext(role: { name: string; instructions: string } | null): string {
+  return role
+    ? `The user changed your role for this thread to ${role.name}. Apply this role starting with this message and for subsequent messages until the user changes it again, overriding any earlier role instructions. Keep the user's chosen provider, model and permissions.\n\n${role.instructions}`
+    : "The user cleared the specialist role for this thread. Override any earlier role instructions and continue as the general assistant starting with this message.";
+}
+
 export interface ThreadRole<R> {
   /** Current active role (null when none or cleared). Drives badge, Role Picker and job reports. */
   role: R | null;

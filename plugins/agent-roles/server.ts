@@ -38,7 +38,7 @@ import {
 import { makePlacement, type PlacementRequest } from "./placement";
 import { makeRoleJobs } from "./role-jobs";
 import { makeBbTasksRunner, type BbTasksRunner } from "./tasks-cli";
-import { INSTRUCTION_BUDGET, makeThreadRoles, roleBriefing, roleMetadata, taskContextNote } from "./thread-role";
+import { INSTRUCTION_BUDGET, makeThreadRoles, roleBriefing, roleMetadata, roleTransitionContext, taskContextNote } from "./thread-role";
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -214,6 +214,21 @@ const threadRoleSchema = z.object({
   taskKey: z.string().nullable(),
 }).nullable();
 
+const composerRoleMetadataSchema = z.object({
+  roleId: z.string(),
+  roleSlug: z.string(),
+  roleName: z.string(),
+  roleColor: z.string(),
+  initialRoleSlug: z.string().optional(),
+});
+
+const composerPlanSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("noop") }),
+  z.object({ kind: z.literal("new-thread"), originPluginId: z.literal("agent-roles"), metadata: composerRoleMetadataSchema }),
+  z.object({ kind: z.literal("transition"), context: z.string() }),
+]);
+export type ComposerPlan = z.infer<typeof composerPlanSchema>;
+
 const startRunInputSchema = z
   .object({
     teamSlug: slugSchema,
@@ -291,6 +306,10 @@ export const rpcContract = defineRpcContract({
   thread_role_set: {
     input: z.object({ threadId: z.string().min(1), roleSlug: z.string().max(100).nullable() }).strict(),
     output: z.object({ ok: z.literal(true), initialRoleSlug: z.string() }).strict(),
+  },
+  composer_prepare: {
+    input: z.object({ roleSlug: z.string().min(1).max(100).nullable(), threadId: z.string().min(1).nullable() }).strict(),
+    output: composerPlanSchema,
   },
 });
 
@@ -1117,6 +1136,19 @@ export async function agentRoles(bb: BbPluginApi, options: { tasksRunner?: BbTas
       });
       publishThreadRole(threadId);
       return { ok: true as const, initialRoleSlug: current.initialRoleSlug };
+    },
+    composer_prepare: ({ roleSlug, threadId }) => {
+      const target = roleSlug ? roleBySlug(roleSlug) : null;
+      if (roleSlug && !target) throw new Error(`No role "${roleSlug}". Run "bb role list".`);
+      if (!threadId) {
+        if (!target) return { kind: "noop" as const };
+        return {
+          kind: "new-thread" as const,
+          originPluginId: "agent-roles" as const,
+          metadata: roleMetadata(target, { initialRoleSlug: target.slug }),
+        };
+      }
+      return { kind: "transition" as const, context: roleTransitionContext(target) };
     },
     sync_run: () => syncNow(),
     sync_status: async () => {

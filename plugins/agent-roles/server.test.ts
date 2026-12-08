@@ -14,6 +14,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
 const { default: plugin, agentRoles } = await import('./server.ts');
 const { memoryTasks } = await import('./memory-tasks.ts');
 const { parseAgentFile, serializeAgentFile } = await import('./sync.ts');
+const { route, matches, decorate } = await import('./submit-bridge.ts');
 
 const roleInput = {
   slug: 'test-reviewer', name: 'Reviewer', instructions: 'Review the change.',
@@ -318,4 +319,72 @@ test('contributeInstructions stays static when roles are created or edited (cach
     assert.equal(before, after);
     assert.ok(before && before.length > 0);
   } finally { await host.harness.dispose(); }
+});
+
+test('composer_prepare plans turn-1 system-prompt metadata and one-shot mid-thread transitions without side effects', async () => {
+  const { host, metadata, configure } = roleHost();
+  try {
+    await plugin(host.bb);
+    const newPlan: any = await host.harness.callRpc('composer_prepare', { threadId: null, roleSlug: 'reviewer' });
+    assert.equal(newPlan.kind, 'new-thread');
+    assert.equal(newPlan.originPluginId, 'agent-roles');
+    assert.equal(newPlan.metadata.roleSlug, 'reviewer');
+    assert.equal(newPlan.metadata.initialRoleSlug, 'reviewer');
+    assert.equal(metadata.size, 0, 'composer_prepare must not write metadata');
+
+    // Feed that turn-1 metadata into bb.agents.configure: role enters system prompt on message 1.
+    metadata.set('new-1', newPlan.metadata);
+    assert.match((await configure('new-1')).instructions ?? '', /# Your role: Reviewer/);
+
+    // No-role on new thread is a noop.
+    assert.deepEqual(await host.harness.callRpc('composer_prepare', { threadId: null, roleSlug: null }), { kind: 'noop' });
+
+    // Unknown role fails closed.
+    await assert.rejects(host.harness.callRpc('composer_prepare', { threadId: null, roleSlug: 'missing' }), /No role "missing"/);
+
+    // Mid-thread switch and clear produce one-shot transition context without mutating metadata.
+    const sw: any = await host.harness.callRpc('composer_prepare', { threadId: 'new-1', roleSlug: 'analyst' });
+    assert.equal(sw.kind, 'transition');
+    assert.match(sw.context, /changed your role for this thread to Analyst/);
+    assert.match(sw.context, /You are the Analyst/);
+    const cleared: any = await host.harness.callRpc('composer_prepare', { threadId: 'new-1', roleSlug: null });
+    assert.equal(cleared.kind, 'transition');
+    assert.match(cleared.context, /cleared the specialist role/);
+    assert.equal(metadata.get('new-1')?.roleSlug, 'reviewer', 'metadata unchanged until thread_role_set commits');
+  } finally { await host.harness.dispose(); }
+});
+
+test('built-in composer submit bridge routes, matches, and decorates cleanly without turn-1 user duplication', () => {
+  assert.deepEqual(route('/api/v1/threads/t1/send', 'https://bb.test', 'POST'), { threadId: 't1' });
+  assert.deepEqual(route('/api/v1/threads', 'https://bb.test', 'POST'), { threadId: null });
+  for (const url of ['https://evil.test/api/v1/threads', '/api/v1/threads/t1/retry', '/api/v1/plugins/agent-roles/rpc/composer_prepare']) {
+    assert.equal(route(url, 'https://bb.test', 'POST'), null);
+  }
+  assert.equal(route('/api/v1/threads', 'https://bb.test', 'GET'), null);
+
+  const sel = { roleSlug: 'reviewer', threadId: null, projectId: 'p1', text: 'Hello' };
+  const body = { projectId: 'p1', origin: 'web', input: [{ type: 'text', text: 'Hello' }] };
+  assert.equal(matches(sel, null, body), true);
+  for (const patch of [{ projectId: 'p2' }, { origin: 'plugin' }, { parentThreadId: 't1' }, { input: [{ type: 'text', text: 'Other' }] }]) {
+    assert.equal(matches(sel, null, { ...body, ...patch }), false);
+  }
+
+  const input = [{ type: 'text', text: 'Hello', mentions: [] }, { type: 'localFile', path: '/tmp/a' }];
+  const req = { input, projectId: 'p1', model: 'm1', environment: { type: 'reuse', environmentId: 'e1' }, sendAt: 123 };
+  const newThread = decorate(req, {
+    kind: 'new-thread',
+    originPluginId: 'agent-roles',
+    metadata: { roleId: 'r1', roleSlug: 'reviewer', roleName: 'Reviewer', roleColor: 'violet', initialRoleSlug: 'reviewer' },
+  });
+  assert.equal(newThread.origin, 'plugin');
+  assert.equal(newThread.originPluginId, 'agent-roles');
+  assert.deepEqual(newThread.input, input, 'new-thread leaves turn-1 input untouched');
+
+  const trans = decorate(req, { kind: 'transition', context: 'Switch to Analyst.' });
+  assert.equal(trans.originPluginId, undefined);
+  assert.equal((trans.input as any[]).length, 3);
+  assert.equal((trans.input as any[])[2].visibility, 'agent-only');
+  assert.equal((trans.input as any[])[2].text, 'Switch to Analyst.');
+
+  assert.equal(decorate(req, { kind: 'noop' }), req);
 });
