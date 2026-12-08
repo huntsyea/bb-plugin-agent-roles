@@ -13,6 +13,24 @@ import { usePortalScopeProps } from "@/lib/portal-scope";
 import { cn } from "@/lib/utils";
 import { composerTargets, type ComposerSelection, type ComposerTarget } from "./submit-bridge";
 
+function CompassIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="size-4"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="10" />
+      <path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" />
+    </svg>
+  );
+}
+
 export function ComposerRolePicker() {
   const composer = useComposer();
   const rpc = useRpc<typeof rpcContract>();
@@ -153,7 +171,7 @@ export function ComposerRolePicker() {
             {selected ? (
               <span className={cn("size-2 shrink-0 rounded-full", COLOR_DOT[selected.color])} />
             ) : (
-              <Icon name="Bot" className="size-4" aria-hidden="true" />
+              <CompassIcon />
             )}
             {selected ? <span className="truncate">{selected.name}</span> : null}
           </Button>
