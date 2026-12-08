@@ -1,8 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeThreadRoles, roleBriefing, roleMetadata, metadataRoleSlug, INSTRUCTION_BUDGET } from './thread-role.ts';
+import {
+  INSTRUCTION_BUDGET,
+  makeThreadRoles,
+  metadataInitialRoleSlug,
+  metadataRoleSlug,
+  roleBriefing,
+  roleMetadata,
+  taskContextNote,
+} from './thread-role.ts';
 
-const ROLES = { reviewer: { slug: 'reviewer', name: 'Reviewer' }, analyst: { slug: 'analyst', name: 'Analyst' } } as Record<string, { slug: string; name: string }>;
+const ROLES = {
+  reviewer: { slug: 'reviewer', name: 'Reviewer' },
+  analyst: { slug: 'analyst', name: 'Analyst' },
+} as Record<string, { slug: string; name: string }>;
+
 function rolesWith(metadata: Record<string, Record<string, unknown>>, unreadable = new Set<string>()) {
   return makeThreadRoles({
     roleBySlug: (slug) => ROLES[slug] ?? null,
@@ -11,50 +23,124 @@ function rolesWith(metadata: Record<string, Record<string, unknown>>, unreadable
   });
 }
 
-test('the metadata\'s role outranks the role a thread was spawned with; the spawn record fills the gaps', async () => {
+test('active role tracks metadata changes while initialRole stays frozen for cache stability', async () => {
   const roles = rolesWith({
-    'spawned-picked': roleMetadata({ id: 'r2', slug: 'analyst', name: 'Analyst', color: 'blue' }),
-    'spawned-seeded': roleMetadata({ id: 'r1', slug: 'reviewer', name: 'Reviewer', color: 'violet' }, 'AG-1'),
-    'picked': roleMetadata({ id: 'r2', slug: 'analyst', name: 'Analyst', color: 'blue' }),
+    'spawned-switched': roleMetadata({ id: 'r2', slug: 'analyst', name: 'Analyst', color: 'blue' }, { initialRoleSlug: 'reviewer' }),
+    'spawned-seeded': roleMetadata({ id: 'r1', slug: 'reviewer', name: 'Reviewer', color: 'violet' }, { initialRoleSlug: 'reviewer', taskKey: 'AG-1' }),
+    'picked-new': roleMetadata({ id: 'r2', slug: 'analyst', name: 'Analyst', color: 'blue' }, { initialRoleSlug: 'analyst' }),
+    'plain-added-later': roleMetadata({ id: 'r2', slug: 'analyst', name: 'Analyst', color: 'blue' }, { initialRoleSlug: '' }),
   });
-  assert.deepEqual(await roles.lookup('spawned-picked'), { role: ROLES.analyst, taskKey: 'AG-1' });
-  assert.deepEqual(await roles.lookup('spawned-seeded'), { role: ROLES.reviewer, taskKey: 'AG-1' });
-  assert.deepEqual(await roles.lookup('spawned-no-metadata'), { role: ROLES.reviewer, taskKey: 'AG-1' });
-  assert.deepEqual(await roles.lookup('picked'), { role: ROLES.analyst, taskKey: null });
-  assert.deepEqual(await roles.lookup('plain'), { role: null, taskKey: null });
-  assert.deepEqual(await rolesWith({}, new Set(['spawned-x'])).lookup('spawned-x'), { role: ROLES.reviewer, taskKey: 'AG-1' });
-  // configure has the metadata in hand and gets the same answer.
-  assert.deepEqual(roles.resolve('spawned-picked', roleMetadata({ id: 'r2', slug: 'analyst', name: 'Analyst', color: 'blue' })), { role: ROLES.analyst, taskKey: 'AG-1' });
+
+  // Spawned as reviewer, switched mid-thread to analyst: active is analyst, boot-time stays reviewer.
+  assert.deepEqual(await roles.lookup('spawned-switched'), {
+    role: ROLES.analyst,
+    initialRole: ROLES.reviewer,
+    initialRoleSlug: 'reviewer',
+    taskKey: 'AG-1',
+  });
+  // Spawned as reviewer, unchanged.
+  assert.deepEqual(await roles.lookup('spawned-seeded'), {
+    role: ROLES.reviewer,
+    initialRole: ROLES.reviewer,
+    initialRoleSlug: 'reviewer',
+    taskKey: 'AG-1',
+  });
+  // Legacy spawned thread with no metadata falls back to spawn record.
+  assert.deepEqual(await roles.lookup('spawned-no-metadata'), {
+    role: ROLES.reviewer,
+    initialRole: ROLES.reviewer,
+    initialRoleSlug: 'reviewer',
+    taskKey: 'AG-1',
+  });
+  // New thread started via Role Picker as analyst: both active and initial are analyst.
+  assert.deepEqual(await roles.lookup('picked-new'), {
+    role: ROLES.analyst,
+    initialRole: ROLES.analyst,
+    initialRoleSlug: 'analyst',
+    taskKey: null,
+  });
+  // Plain thread given a role mid-thread: active is analyst, initial stays null ("").
+  assert.deepEqual(await roles.lookup('plain-added-later'), {
+    role: ROLES.analyst,
+    initialRole: null,
+    initialRoleSlug: '',
+    taskKey: null,
+  });
+  // Plain thread never given a role.
+  assert.deepEqual(await roles.lookup('plain'), {
+    role: null,
+    initialRole: null,
+    initialRoleSlug: '',
+    taskKey: null,
+  });
+  // Unreadable metadata falls back to spawn record.
+  assert.deepEqual(await rolesWith({}, new Set(['spawned-x'])).lookup('spawned-x'), {
+    role: ROLES.reviewer,
+    initialRole: ROLES.reviewer,
+    initialRoleSlug: 'reviewer',
+    taskKey: 'AG-1',
+  });
+  // Synchronous resolve matches async lookup.
+  assert.deepEqual(
+    roles.resolve('spawned-switched', roleMetadata({ id: 'r2', slug: 'analyst', name: 'Analyst', color: 'blue' }, { initialRoleSlug: 'reviewer' })),
+    { role: ROLES.analyst, initialRole: ROLES.reviewer, initialRoleSlug: 'reviewer', taskKey: 'AG-1' },
+  );
 });
 
-test('a cleared role means no role, even for a spawned thread, and keeps its task', async () => {
-  const roles = rolesWith({ 'spawned-cleared': roleMetadata(null) });
+test('clearing a role clears active role while preserving initialRole and taskKey', async () => {
+  const roles = rolesWith({
+    'spawned-cleared': roleMetadata(null, { initialRoleSlug: 'reviewer' }),
+    'spawned-legacy-cleared': roleMetadata(null),
+  });
   assert.deepEqual(roleMetadata(null), { roleId: '', roleSlug: '', roleName: '', roleColor: '' });
   assert.equal(metadataRoleSlug(roleMetadata(null)), '');
   assert.equal(metadataRoleSlug({}), undefined);
   assert.equal(metadataRoleSlug({ roleSlug: 7 }), undefined);
-  assert.deepEqual(await roles.lookup('spawned-cleared'), { role: null, taskKey: 'AG-1' });
+  assert.equal(metadataInitialRoleSlug(roleMetadata(null, { initialRoleSlug: '' })), '');
+  assert.equal(metadataInitialRoleSlug(roleMetadata(null)), undefined);
+  assert.deepEqual(await roles.lookup('spawned-cleared'), {
+    role: null,
+    initialRole: ROLES.reviewer,
+    initialRoleSlug: 'reviewer',
+    taskKey: 'AG-1',
+  });
+  assert.deepEqual(await roles.lookup('spawned-legacy-cleared'), {
+    role: null,
+    initialRole: ROLES.reviewer,
+    initialRoleSlug: 'reviewer',
+    taskKey: 'AG-1',
+  });
 });
 
-test('an unknown role slug in metadata means no role', async () => {
-  assert.deepEqual(await rolesWith({ 'spawned-gone': { roleSlug: 'deleted' } }).lookup('spawned-gone'), { role: null, taskKey: 'AG-1' });
+test('an unknown role slug in metadata means no active role', async () => {
+  assert.deepEqual(await rolesWith({ 'spawned-gone': { roleSlug: 'deleted', initialRoleSlug: 'reviewer' } }).lookup('spawned-gone'), {
+    role: null,
+    initialRole: ROLES.reviewer,
+    initialRoleSlug: 'reviewer',
+    taskKey: 'AG-1',
+  });
 });
 
-test('the briefing fits the budget, and says whether instructions were cut and how much room there was', () => {
+test('roleBriefing is pure, cache-stable (no taskKey or ::agent-role directive), and respects the 32,000-char budget', () => {
+  assert.equal(INSTRUCTION_BUDGET, 32_000);
   const role = { slug: 'reviewer', name: 'Reviewer', description: 'Finds bugs.', instructions: 'Review.' };
-  const short = roleBriefing(role, null);
+  const short = roleBriefing(role);
   assert.equal(short.truncated, false);
-  assert.match(short.text, /^# Your role: Reviewer\nFinds bugs\.\n\nBegin your first reply with this exact line so BB renders your role card: ::agent-role\{slug="reviewer"\}\n\nReview\.$/);
+  assert.equal(short.text, '# Your role: Reviewer\nFinds bugs.\n\nReview.');
+  assert.doesNotMatch(short.text, /::agent-role/);
   assert.equal(short.room, INSTRUCTION_BUDGET - short.text.length + 'Review.'.length);
-  const exact = roleBriefing({ ...role, instructions: 'x'.repeat(short.room) }, null);
+
+  const noDesc = roleBriefing({ ...role, description: '' });
+  assert.equal(noDesc.text, '# Your role: Reviewer\n\nReview.');
+
+  const exact = roleBriefing({ ...role, instructions: 'x'.repeat(short.room) });
   assert.equal(exact.truncated, false);
   assert.equal(exact.text.length, INSTRUCTION_BUDGET);
-  const over = roleBriefing({ ...role, instructions: 'x'.repeat(short.room + 1) }, null);
+
+  const over = roleBriefing({ ...role, instructions: 'x'.repeat(short.room + 1) });
   assert.equal(over.truncated, true);
   assert.ok(over.text.length <= INSTRUCTION_BUDGET);
   assert.ok(over.text.endsWith('\n[…truncated]'));
-  const withTask = roleBriefing({ ...role, instructions: 'x'.repeat(short.room) }, 'AG-1');
-  assert.match(withTask.text, /You are working on task AG-1/);
-  assert.ok(withTask.room < short.room, 'a task line leaves less room');
-  assert.equal(withTask.truncated, true);
+
+  assert.match(taskContextNote('AG-1'), /You are working on task AG-1/);
 });

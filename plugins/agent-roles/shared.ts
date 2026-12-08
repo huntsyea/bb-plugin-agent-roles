@@ -19,6 +19,7 @@ export const PERMISSION_MODES = ["accept-edits", "auto", "full"] as const;
 
 export const ROLES_CHANGED = "roles-changed";
 export const RUNS_CHANGED = "runs-changed";
+export const THREAD_ROLES_CHANGED = "thread-roles-changed";
 
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 

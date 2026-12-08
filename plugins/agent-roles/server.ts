@@ -22,6 +22,7 @@ import {
   ROLES_CHANGED,
   RUNS_CHANGED,
   SLUG_RE,
+  THREAD_ROLES_CHANGED,
   graphLayers,
   validateGraph,
   type RoleColor,
@@ -37,7 +38,7 @@ import {
 import { makePlacement, type PlacementRequest } from "./placement";
 import { makeRoleJobs } from "./role-jobs";
 import { makeBbTasksRunner, type BbTasksRunner } from "./tasks-cli";
-import { INSTRUCTION_BUDGET, makeThreadRoles, roleBriefing, roleMetadata } from "./thread-role";
+import { INSTRUCTION_BUDGET, makeThreadRoles, roleBriefing, roleMetadata, taskContextNote } from "./thread-role";
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -287,6 +288,10 @@ export const rpcContract = defineRpcContract({
   },
   role_tasks_list: { input: z.null(), output: z.object({ tasks: z.array(roleTaskSchema), project: z.string().nullable() }) },
   thread_role: { input: z.object({ threadId: z.string().min(1) }).strict(), output: threadRoleSchema },
+  thread_role_set: {
+    input: z.object({ threadId: z.string().min(1), roleSlug: z.string().max(100).nullable() }).strict(),
+    output: z.object({ ok: z.literal(true), initialRoleSlug: z.string() }).strict(),
+  },
 });
 
 // ---------------------------------------------------------------------------
@@ -558,6 +563,7 @@ export async function agentRoles(bb: BbPluginApi, options: { tasksRunner?: BbTas
     return roleBySlug(ref) ?? getRole(ref) ?? listRoles().find((r) => r.name.toLowerCase() === ref.trim().toLowerCase()) ?? null;
   }
   const publishRoles = () => bb.realtime.publish(ROLES_CHANGED, { at: Date.now() });
+  const publishThreadRole = (threadId: string) => bb.realtime.publish(THREAD_ROLES_CHANGED, { threadId, at: Date.now() });
 
   function createRole(input: z.infer<typeof roleInputSchema>): Role {
     if (roleBySlug(input.slug)) throw new Error(`Role slug "${input.slug}" already exists`);
@@ -789,34 +795,42 @@ export async function agentRoles(bb: BbPluginApi, options: { tasksRunner?: BbTas
       role.providerId && role.model
         ? { providerId: role.providerId, model: role.model, ...(role.reasoningLevel ? { reasoningLevel: role.reasoningLevel } : {}) }
         : {};
+    const promptPayload = input.taskKey
+      ? {
+          input: [
+            { type: "text", text: input.prompt, mentions: [] },
+            { type: "text", text: taskContextNote(input.taskKey), mentions: [], visibility: "agent-only" },
+          ],
+        }
+      : { prompt: input.prompt };
     const args = {
       projectId: input.projectId,
       environment: await place(input.projectId, input.placement),
-      prompt: input.prompt,
+      ...promptPayload,
       title,
       ...tuple,
       ...(role.permissionMode ? { permissionMode: role.permissionMode } : {}),
       ...(input.parentThreadId ? { parentThreadId: input.parentThreadId } : {}),
       ...(input.hidden ? { visibility: "hidden" } : {}),
-      pluginMetadata: roleMetadata(role, input.taskKey),
+      pluginMetadata: roleMetadata(role, { initialRoleSlug: role.slug, taskKey: input.taskKey }),
     } as unknown as Parameters<typeof bb.sdk.threads.spawn>[0];
     const thread = await bb.sdk.threads.spawn(args);
     threadStmts.insert.run(thread.id, role.slug, input.taskKey, Date.now());
     return thread.id;
   }
 
-  // Which role a thread has: its metadata (Role Picker changes and clears it
-  // there), else the role it was spawned with. See thread-role.ts.
+  // Which role a thread has: active role (badge, Role Picker, job reports) vs
+  // immutable boot-time role (bb.agents.configure for cache stability). See thread-role.ts.
   const threadRoles = makeThreadRoles({
     roleBySlug,
     spawned: (threadId) => { const row = roleThread(threadId); return row ? { roleSlug: row.role_slug, taskKey: row.task_key } : null; },
     metadata: (threadId) => bb.sdk.threads.getPluginMetadata({ threadId }),
   });
   bb.agents.configure((ctx) => {
-    const { role, taskKey } = threadRoles.resolve(ctx.thread.id, ctx.pluginMetadata);
-    if (!role) return { tools: [], skills: ["agent-roles"] };
-    const briefing = roleBriefing(role, taskKey);
-    if (briefing.truncated) bb.log.warn(`role ${role.slug}: instructions exceed the ${INSTRUCTION_BUDGET}-char budget and were truncated for thread ${ctx.thread.id}`);
+    const { initialRole } = threadRoles.resolve(ctx.thread.id, ctx.pluginMetadata);
+    if (!initialRole) return { tools: [], skills: ["agent-roles"] };
+    const briefing = roleBriefing(initialRole);
+    if (briefing.truncated) bb.log.warn(`role ${initialRole.slug}: instructions exceed the ${INSTRUCTION_BUDGET}-char budget and were truncated for thread ${ctx.thread.id}`);
     return { tools: [], skills: ["agent-roles"], instructions: briefing.text };
   });
 
@@ -973,7 +987,8 @@ export async function agentRoles(bb: BbPluginApi, options: { tasksRunner?: BbTas
         runStmts.startStep.run({ id: step.id, threadId, now: Date.now() });
         publishRuns();
         try {
-          const output = await awaitThread(threadId, signal, timeoutMs);
+          const rawOutput = await awaitThread(threadId, signal, timeoutMs);
+          const output = rawOutput.replace(/^::agent-role\{[^}]*\}\s*$/m, "").trim();
           outputs.set(node.id, output);
           runStmts.finishStep.run({ id: step.id, status: "succeeded", output, error: null, now: Date.now() });
           publishRuns();
@@ -1092,6 +1107,17 @@ export async function agentRoles(bb: BbPluginApi, options: { tasksRunner?: BbTas
       const { role, taskKey } = await threadRoles.lookup(threadId);
       return role ? { roleSlug: role.slug, roleName: role.name, description: role.description, color: role.color, instructions: role.instructions, taskKey } : null;
     },
+    thread_role_set: async ({ threadId, roleSlug }) => {
+      const target = roleSlug ? roleBySlug(roleSlug) : null;
+      if (roleSlug && !target) throw new Error(`No role "${roleSlug}". Run "bb role list".`);
+      const current = await threadRoles.lookup(threadId);
+      await bb.sdk.threads.updatePluginMetadata({
+        threadId,
+        set: roleMetadata(target, { initialRoleSlug: current.initialRoleSlug }),
+      });
+      publishThreadRole(threadId);
+      return { ok: true as const, initialRoleSlug: current.initialRoleSlug };
+    },
     sync_run: () => syncNow(),
     sync_status: async () => {
       const current = await settings.get();
@@ -1106,10 +1132,11 @@ export async function agentRoles(bb: BbPluginApi, options: { tasksRunner?: BbTas
   });
 
   // ------------------------------------------------------------------ agent instructions
+  // Static text whenever roles exist so creating/renaming/reordering roles never
+  // invalidates cross-thread system-prompt prefix caches at the top of BB's block.
   bb.agents.contributeInstructions(() => {
-    const roles = listRoles();
-    if (roles.length === 0) return null;
-    return `Specialist agent roles (${roles.map((r) => r.slug).join(", ")}): \`bb role spawn <role> --prompt "..."\` files a Tasks job for that role (no thread yet; the user can open a chat from it), \`bb role spawn ... --thread --parent-self\` starts the specialist thread right away, \`bb role chat <TASK-KEY> --parent-self\` opens a thread for an existing job, and \`bb role run <team> --task "..."\` runs a multi-agent team. Role instructions are injected into the specialist thread automatically. See the agent-roles skill.`;
+    if (listRoles().length === 0) return null;
+    return `Specialist agent roles are available via \`bb role list\`: \`bb role spawn <role> --prompt "..."\` files a Tasks job (add \`--thread --parent-self\` to start immediately), \`bb role chat <TASK-KEY> --parent-self\` opens a thread for a filed job, and \`bb role run <team> --task "..."\` runs a multi-agent team. Role instructions are injected automatically. See the agent-roles skill.`;
   });
 
   // ------------------------------------------------------------------ CLI
@@ -1203,7 +1230,7 @@ export async function agentRoles(bb: BbPluginApi, options: { tasksRunner?: BbTas
       };
       /** Says when a thread would receive truncated instructions. */
       const roomNote = (role: Role) => {
-        const { truncated, room } = roleBriefing(role, null);
+        const { truncated, room } = roleBriefing(role);
         return truncated
           ? `\nNote: instructions are ${role.instructions.length} characters; a role thread receives about ${room}, so the rest is cut off. Shorten them.`
           : "";

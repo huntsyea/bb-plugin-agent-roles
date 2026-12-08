@@ -8,15 +8,17 @@
 // The page is the plugin's heaviest code, so it is deferred with
 // `experimental_lazy`: bb fetches and evaluates it once startup settles, not in
 // the entry. The entry keeps only the two thread surfaces above.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   definePluginApp,
   experimental_lazy,
+  useRealtime,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
 import type { ExperimentalThreadHeaderRowProps } from "@get-bb/plugin-sdk/app";
 import type { Role, rpcContract } from "./server";
 import { RoleCard } from "./role-card";
+import { ROLES_CHANGED, THREAD_ROLES_CHANGED } from "./shared";
 
 const PANEL_PATH = "roles";
 
@@ -40,9 +42,15 @@ function RoleDirective({ attributes }: { attributes: Readonly<Record<string, str
 function ThreadRoleRow({ threadId }: ExperimentalThreadHeaderRowProps) {
   const rpc = useRpc<typeof rpcContract>();
   const [info, setInfo] = useState<Awaited<ReturnType<typeof rpc.call<"thread_role">>> | undefined>(undefined);
-  useEffect(() => {
+  const refresh = useCallback(() => {
     rpc.call("thread_role", { threadId }).then(setInfo).catch(() => setInfo(null));
   }, [rpc, threadId]);
+  useEffect(() => { refresh(); }, [refresh]);
+  useRealtime(THREAD_ROLES_CHANGED, (payload) => {
+    const changedId = (payload as { threadId?: string } | null)?.threadId;
+    if (!changedId || changedId === threadId) refresh();
+  });
+  useRealtime(ROLES_CHANGED, refresh);
   if (!info) return null;
   return <div className="px-4 pt-2"><RoleCard role={{ name: info.roleName, slug: info.roleSlug, description: info.description, color: info.color, instructions: info.instructions }} taskKey={info.taskKey} /></div>;
 }

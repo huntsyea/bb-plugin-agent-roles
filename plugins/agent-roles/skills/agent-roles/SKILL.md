@@ -7,10 +7,10 @@ description: Spawn specialist agent threads by role (analyst, developer, reviewe
 
 A **role** is a reusable specialist profile: standing instructions plus an
 optional default provider/model/reasoning/permission tuple. A role's
-instructions never appear in the chat: a role thread gets them as hidden
-system instructions, its first message is just the task, and the agent opens
-with a role card (`::agent-role{slug="…"}`), which BB also shows in the
-thread header. A **team** is an ordered list of stages; each stage
+instructions never appear in the chat: a role thread receives them in its
+hidden system/developer prompt at thread start (kept immutable for prompt-cache
+stability), its first message is just the task, and BB shows the active role in
+the thread header. A **team** is an ordered list of stages; each stage
 runs one or more roles (in parallel or one by one) and passes their outputs
 to the next stage. Since the DAG update a team is a graph: every node is one
 role invocation with `inputs` (node ids whose outputs it receives); nodes

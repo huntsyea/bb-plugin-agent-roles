@@ -195,8 +195,10 @@ test('opening a role job from the page places its thread by the same rule', asyn
   } finally { await host.harness.dispose(); }
 });
 
-// A thread's role (BBP-46, BBP-60). Role Picker writes this plugin's thread
-// metadata; the badge, the injected instructions and job reports must agree.
+// A thread's role (BBP-46, BBP-60 + cache-optimal lifecycle). Active role
+// updates live via thread_role_set (header badge, Role Picker, job reports)
+// while bb.agents.configure stays frozen to the thread's boot-time role so
+// mid-thread switches never bust KV prompt caches on cold resume.
 function roleHost() {
   const metadata = new Map<string, Record<string, unknown>>();
   const spawns: Array<Record<string, any>> = [];
@@ -204,67 +206,116 @@ function roleHost() {
     sdk: { threads: {
       spawn: (args: any) => { spawns.push(args); const id = `thread-${spawns.length}`; metadata.set(id, { ...args.pluginMetadata }); return { id }; },
       getPluginMetadata: ({ threadId }: any) => metadata.get(threadId) ?? {},
+      updatePluginMetadata: ({ threadId, set }: any) => {
+        const next = { ...metadata.get(threadId), ...set };
+        metadata.set(threadId, next);
+        return next;
+      },
     } } as any,
   });
-  /** What Role Picker's prepare writes into this plugin's metadata (a merge). */
-  const pick = (threadId: string, set: Record<string, string>) => metadata.set(threadId, { ...metadata.get(threadId), ...set });
   const configure = (threadId: string) => host.harness.resolveAgentConfiguration({
     pluginMetadata: metadata.get(threadId) ?? {}, thread: { id: threadId, title: null, parentThreadId: null, sourceThreadId: null },
     project: { id: 'project-test', kind: 'standard', name: 'Test', gitRemoteUrl: null }, environment: { id: 'env', name: null, path: null },
   } as any);
-  return { host, spawns, pick, configure };
+  return { host, spawns, metadata, configure };
 }
 
-test('after Role Picker changes or clears a spawned thread\'s role, the badge shows what the thread is told', async () => {
-  const { host, pick, configure } = roleHost();
+test('changing or clearing a thread role updates the badge while keeping bb.agents.configure cache-stable', async () => {
+  const { host, metadata, configure } = roleHost();
   try {
     await plugin(host.bb);
-    const { roles }: any = await host.harness.callRpc('roles_list', null);
-    const analyst = roles.find((r: any) => r.slug === 'analyst');
     const spawned = await host.harness.runCli(['spawn', 'reviewer', '--prompt', 'Review', '--thread', '--project', 'project-test']);
     assert.equal(spawned.exitCode, 0, spawned.stderr);
-    pick('thread-1', { roleId: analyst.id, roleSlug: 'analyst', roleName: 'Analyst', roleColor: analyst.color });
-    assert.match((await configure('thread-1')).instructions ?? '', /# Your role: Analyst/);
+    const bootInstructions = (await configure('thread-1')).instructions ?? '';
+    assert.match(bootInstructions, /# Your role: Reviewer/);
+    assert.doesNotMatch(bootInstructions, /::agent-role/);
+
+    // Switch mid-thread to analyst via thread_role_set: badge updates, system prompt stays frozen.
+    const switched: any = await host.harness.callRpc('thread_role_set', { threadId: 'thread-1', roleSlug: 'analyst' });
+    assert.deepEqual(switched, { ok: true, initialRoleSlug: 'reviewer' });
     assert.equal(((await host.harness.callRpc('thread_role', { threadId: 'thread-1' })) as any)?.roleSlug, 'analyst');
-    pick('thread-1', { roleId: '', roleSlug: '', roleName: '', roleColor: '' });
-    assert.equal((await configure('thread-1')).instructions, null);
+    assert.equal((await configure('thread-1')).instructions, bootInstructions);
+
+    // Clear mid-thread: badge clears, system prompt STILL stays frozen to boot-time role.
+    const cleared: any = await host.harness.callRpc('thread_role_set', { threadId: 'thread-1', roleSlug: null });
+    assert.deepEqual(cleared, { ok: true, initialRoleSlug: 'reviewer' });
     assert.equal(await host.harness.callRpc('thread_role', { threadId: 'thread-1' }), null);
+    assert.equal((await configure('thread-1')).instructions, bootInstructions);
+
+    // Plain thread (no boot role) given a role mid-thread: badge updates, system prompt stays null ("").
+    const added: any = await host.harness.callRpc('thread_role_set', { threadId: 'plain-thread', roleSlug: 'analyst' });
+    assert.deepEqual(added, { ok: true, initialRoleSlug: '' });
+    assert.equal(metadata.get('plain-thread')?.initialRoleSlug, '');
+    assert.equal(((await host.harness.callRpc('thread_role', { threadId: 'plain-thread' })) as any)?.roleSlug, 'analyst');
+    assert.equal((await configure('plain-thread')).instructions, null);
+  } finally { await host.harness.dispose(); }
+});
+
+test('taskKey rides turn-1 agent-only input instead of system prompt so same-role threads share cached prefixes', async () => {
+  const { host, spawns, configure } = roleHost();
+  try {
+    await plugin(host.bb);
+    const s1 = await host.harness.runCli(['spawn', 'reviewer', '--prompt', 'Check A', '--thread', '--task', 'AG-1', '--project', 'project-test']);
+    const s2 = await host.harness.runCli(['spawn', 'reviewer', '--prompt', 'Check B', '--thread', '--task', 'AG-2', '--project', 'project-test']);
+    assert.equal(s1.exitCode, 0, s1.stderr);
+    assert.equal(s2.exitCode, 0, s2.stderr);
+
+    // System prompts are byte-identical across different taskKeys!
+    const instr1 = (await configure('thread-1')).instructions ?? '';
+    const instr2 = (await configure('thread-2')).instructions ?? '';
+    assert.equal(instr1, instr2);
+    assert.doesNotMatch(instr1, /AG-1|AG-2/);
+
+    // Turn 1 carries the task note as an agent-only block alongside the visible prompt.
+    assert.equal(spawns[0]!.prompt, undefined);
+    assert.equal(spawns[0]!.input.length, 2);
+    assert.equal(spawns[0]!.input[0].text, 'Check A');
+    assert.equal(spawns[0]!.input[1].visibility, 'agent-only');
+    assert.match(spawns[0]!.input[1].text, /You are working on task AG-1/);
   } finally { await host.harness.dispose(); }
 });
 
 test('a job report names the role the thread has now', async () => {
-  const { host, pick } = roleHost();
+  const { host } = roleHost();
   const tasks = memoryTasks();
   try {
     await agentRoles(host.bb, { tasksRunner: tasks.run });
     await tasks.run(['create', '--project', 'AG', '--title', '[Reviewer] Review', '--description', 'Review', '--label', 'role:reviewer']);
     const spawned = await host.harness.runCli(['spawn', 'reviewer', '--prompt', 'Review', '--thread', '--task', 'AG-1', '--project', 'project-test']);
     assert.equal(spawned.exitCode, 0, spawned.stderr);
-    pick('thread-1', { roleId: 'x', roleSlug: 'analyst', roleName: 'Analyst', roleColor: 'blue' });
+    await host.harness.callRpc('thread_role_set', { threadId: 'thread-1', roleSlug: 'analyst' });
     await host.harness.emitThreadEvent('thread.idle', { thread: { id: 'thread-1' }, lastAssistantText: 'Planned.' } as any);
-    pick('thread-1', { roleId: '', roleSlug: '', roleName: '', roleColor: '' });
+    await host.harness.callRpc('thread_role_set', { threadId: 'thread-1', roleSlug: null });
     await host.harness.emitThreadEvent('thread.idle', { thread: { id: 'thread-1' }, lastAssistantText: 'Done.' } as any);
     assert.deepEqual(tasks.comments.map((c) => c.body), ['**Analyst** (thread thread-1):\n\nPlanned.', '**Agent** (thread thread-1):\n\nDone.']);
   } finally { await host.harness.dispose(); }
 });
 
-test('the CLI warns about cut-off instructions exactly when a role thread receives them cut off', async () => {
+test('large role instructions (up to 20,000 chars) are not truncated under the 32,000-char dynamic budget', async () => {
   const { host, configure } = roleHost();
-  const { roleBriefing } = await import('./thread-role.ts');
   try {
     await plugin(host.bb);
-    const base = { slug: 'budget', name: 'Budget', description: 'Fills the room.' };
-    const { room } = roleBriefing({ ...base, slug: `${base.slug}-0`, instructions: '' }, null); // every slug below is as long
-    for (const [i, length] of [room - 1, room, room + 1, room + 500].entries()) {
-      const slug = `${base.slug}-${i}`;
-      const created = await host.harness.runCli(['create', slug, '--name', base.name, '--description', base.description, '--instructions', 'x'.repeat(length)]);
-      assert.equal(created.exitCode, 0, created.stderr);
-      const spawned = await host.harness.runCli(['spawn', slug, '--prompt', 'Go', '--thread', '--project', 'project-test']);
-      assert.equal(spawned.exitCode, 0, spawned.stderr);
-      const threadId = spawned.stdout!.match(/thread (thread-\d+)/)![1]!;
-      const injected = (await configure(threadId)).instructions ?? '';
-      assert.equal(injected.endsWith('[…truncated]'), length > room, `length ${length}`);
-      assert.equal(/cut off/.test(created.stdout!), injected.endsWith('[…truncated]'), `length ${length}`);
-    }
+    const body = 'x'.repeat(12_000);
+    const created = await host.harness.runCli(['create', 'deep-manager', '--name', 'Deep Manager', '--description', 'Long role.', '--instructions', body]);
+    assert.equal(created.exitCode, 0, created.stderr);
+    assert.doesNotMatch(created.stdout!, /cut off/);
+    const spawned = await host.harness.runCli(['spawn', 'deep-manager', '--prompt', 'Go', '--thread', '--project', 'project-test']);
+    assert.equal(spawned.exitCode, 0, spawned.stderr);
+    const injected = (await configure('thread-1')).instructions ?? '';
+    assert.ok(injected.includes(body));
+    assert.equal(injected.endsWith('[…truncated]'), false);
+  } finally { await host.harness.dispose(); }
+});
+
+test('contributeInstructions stays static when roles are created or edited (cache-stable global prefix)', async () => {
+  const { host } = roleHost();
+  try {
+    await plugin(host.bb);
+    assert.ok(host.harness.registrations.instructionProvider);
+    const before = host.harness.registrations.instructionProvider({ threadId: 't1', projectId: 'p1' });
+    await host.harness.callRpc('roles_create', { slug: 'extra-role', name: 'Extra', instructions: 'Do extra things.' });
+    const after = host.harness.registrations.instructionProvider({ threadId: 't2', projectId: 'p1' });
+    assert.equal(before, after);
+    assert.ok(before && before.length > 0);
   } finally { await host.harness.dispose(); }
 });
