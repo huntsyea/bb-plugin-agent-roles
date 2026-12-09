@@ -55,8 +55,8 @@ function ThreadRoleRow({ threadId }: ExperimentalThreadHeaderRowProps) {
   });
   useRealtime(ROLES_CHANGED, refresh);
   if (!info) return null;
-  // Hidden on narrow screens: the composer picker shows the role color there instead.
-  return <div className="max-md:hidden"><RoleHeaderLine role={{ name: info.roleName, description: info.description, color: info.color, instructions: info.instructions }} taskKey={info.taskKey} /></div>;
+  // No role, no line. Same on every screen size.
+  return <div><RoleHeaderLine role={{ name: info.roleName, description: info.description, color: info.color, instructions: info.instructions }} taskKey={info.taskKey} /></div>;
 }
 
 export default definePluginApp((app) => {
