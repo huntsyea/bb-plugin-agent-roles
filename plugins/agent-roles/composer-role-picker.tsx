@@ -6,7 +6,7 @@ import { useComposer, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
 import * as Popover from "@radix-ui/react-popover";
 import type { Role, rpcContract } from "./server";
 import { ROLES_CHANGED, THREAD_ROLES_CHANGED } from "./shared";
-import { COLOR_DOT } from "./role-card";
+import { COLOR_DOT, COLOR_TEXT } from "./role-card";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { usePortalScopeProps } from "@/lib/portal-scope";
@@ -164,16 +164,20 @@ export function ComposerRolePicker() {
             className={cn(
               "rounded-md",
               selected
-                ? "h-8 max-w-[156px] gap-1.5 px-2 text-xs font-normal max-md:pointer-coarse:h-10"
+                ? "h-8 max-w-[156px] gap-1.5 px-2 text-xs font-normal max-md:w-8 max-md:p-0 max-md:pointer-coarse:size-10"
                 : "size-8 p-0 max-md:pointer-coarse:size-10",
             )}
           >
             {selected ? (
-              <span className={cn("size-2 shrink-0 rounded-full", COLOR_DOT[selected.color])} />
+              <>
+                {/* Wide screens: dot + name. Narrow screens: the compass tinted in the role color. */}
+                <span className={cn("size-2 shrink-0 rounded-full max-md:hidden", COLOR_DOT[selected.color])} />
+                <span className="truncate max-md:hidden">{selected.name}</span>
+                <span className={cn("hidden max-md:inline-flex", COLOR_TEXT[selected.color])}><CompassIcon /></span>
+              </>
             ) : (
               <CompassIcon />
             )}
-            {selected ? <span className="truncate">{selected.name}</span> : null}
           </Button>
         </Popover.Trigger>
         <Popover.Portal>

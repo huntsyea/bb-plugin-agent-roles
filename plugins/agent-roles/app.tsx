@@ -55,7 +55,8 @@ function ThreadRoleRow({ threadId }: ExperimentalThreadHeaderRowProps) {
   });
   useRealtime(ROLES_CHANGED, refresh);
   if (!info) return null;
-  return <div className="px-4 pt-2"><RoleCard role={{ name: info.roleName, slug: info.roleSlug, description: info.description, color: info.color, instructions: info.instructions }} taskKey={info.taskKey} /></div>;
+  // Hidden on narrow screens: the composer picker shows the role color there instead.
+  return <div className="px-4 pt-2 max-md:hidden"><RoleCard role={{ name: info.roleName, slug: info.roleSlug, description: info.description, color: info.color, instructions: info.instructions }} taskKey={info.taskKey} /></div>;
 }
 
 export default definePluginApp((app) => {

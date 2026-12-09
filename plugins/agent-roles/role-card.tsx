@@ -18,6 +18,19 @@ export const COLOR_DOT: Record<RoleColor, string> = {
   pink: "bg-pink-500",
 };
 
+/** Text colors matching `COLOR_DOT`, for the composer icon tint on narrow screens. */
+export const COLOR_TEXT: Record<RoleColor, string> = {
+  gray: "text-muted-foreground",
+  red: "text-red-500",
+  orange: "text-orange-500",
+  amber: "text-amber-500",
+  green: "text-emerald-500",
+  teal: "text-teal-500",
+  blue: "text-blue-500",
+  violet: "text-violet-500",
+  pink: "text-pink-500",
+};
+
 /** The role card shown in thread headers and via `::agent-role{slug="…"}` in messages. */
 export function RoleCard({ role, taskKey, compact }: { role: Pick<Role, "name" | "slug" | "description" | "color"> & { instructions?: string }; taskKey?: string | null; compact?: boolean }) {
   const [open, setOpen] = useState(false);
