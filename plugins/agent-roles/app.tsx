@@ -19,7 +19,7 @@ import {
 import type { ExperimentalThreadHeaderRowProps } from "@get-bb/plugin-sdk/app";
 import type { Role, rpcContract } from "./server";
 import { ComposerRolePicker } from "./composer-role-picker";
-import { RoleCard } from "./role-card";
+import { RoleCard, RoleHeaderLine } from "./role-card";
 import { ROLES_CHANGED, THREAD_ROLES_CHANGED } from "./shared";
 import { mountBridge } from "./submit-bridge";
 
@@ -56,7 +56,7 @@ function ThreadRoleRow({ threadId }: ExperimentalThreadHeaderRowProps) {
   useRealtime(ROLES_CHANGED, refresh);
   if (!info) return null;
   // Hidden on narrow screens: the composer picker shows the role color there instead.
-  return <div className="px-4 pt-2 max-md:hidden"><RoleCard role={{ name: info.roleName, slug: info.roleSlug, description: info.description, color: info.color, instructions: info.instructions }} taskKey={info.taskKey} /></div>;
+  return <div className="max-md:hidden"><RoleHeaderLine role={{ name: info.roleName, description: info.description, color: info.color, instructions: info.instructions }} taskKey={info.taskKey} /></div>;
 }
 
 export default definePluginApp((app) => {
