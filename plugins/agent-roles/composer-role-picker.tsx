@@ -71,13 +71,17 @@ export function ComposerRolePicker() {
       prepare: (selection) => rpc.call("composer_prepare", { roleSlug: selection.roleSlug, threadId: selection.threadId }),
       commit: async (selection) => {
         if (!selection.threadId) return;
+        await rpc.call("thread_role_set", { roleSlug: selection.roleSlug, threadId: selection.threadId });
+      },
+      settle: (selection) => {
+        const pending = snapshot.current;
+        if (!pending?.threadId || pending.threadId !== selection.threadId || pending.roleSlug !== selection.roleSlug) return;
         // Clear snapshot synchronously so a rapid back-to-back send never
         // duplicates the one-shot transition block before React re-renders.
         snapshot.current = null;
         touched.current = false;
-        unparkRole(selection.threadId);
+        unparkRole(pending.threadId, target);
         setCommitted(selection.roleSlug);
-        await rpc.call("thread_role_set", { roleSlug: selection.roleSlug, threadId: selection.threadId });
       },
     };
     composerTargets.add(target);

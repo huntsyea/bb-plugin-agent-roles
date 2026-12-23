@@ -22,6 +22,8 @@ export type ComposerTarget = {
   read: () => ComposerSelection | null;
   prepare: (selection: ComposerSelection) => Promise<ComposerPlan>;
   commit: (selection: ComposerSelection) => Promise<void>;
+  /** A send applied this role change: stop treating the same pick as pending. */
+  settle: (selection: ComposerSelection) => void;
 };
 
 export const composerTargets = new Set<ComposerTarget>();
@@ -39,9 +41,10 @@ export function parkRole<R>(threadId: string, parked: ParkedRole<R>): void {
   parkedRoles.set(threadId, parked);
 }
 
-export function unparkRole<R>(threadId: string): ParkedRole<R> | null {
+/** Take the parked pick back; with `target`, only if that target parked it. */
+export function unparkRole<R>(threadId: string, target?: ComposerTarget): ParkedRole<R> | null {
   const parked = parkedRoles.get(threadId) as ParkedRole<R> | undefined;
-  if (!parked) return null;
+  if (!parked || (target && parked.target !== target)) return null;
   parkedRoles.delete(threadId);
   composerTargets.delete(parked.target);
   return parked;
@@ -147,6 +150,9 @@ export function mountBridge() {
     if (response.ok) {
       active = null;
       if (plan.kind === "transition") {
+        // Synchronous, and for every picker: the composer may have remounted
+        // while this send was in flight, and must not send the role twice.
+        for (const target of [...composerTargets, chosen.target]) target.settle(chosen.selection);
         await chosen.target.commit(chosen.selection).catch(() => undefined);
       }
     }

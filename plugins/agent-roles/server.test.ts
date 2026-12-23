@@ -14,7 +14,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
 const { default: plugin, agentRoles } = await import('./server.ts');
 const { memoryTasks } = await import('./memory-tasks.ts');
 const { parseAgentFile, serializeAgentFile } = await import('./sync.ts');
-const { route, matches, decorate, composerTargets, parkRole, unparkRole } = await import('./submit-bridge.ts');
+const { route, matches, decorate, composerTargets, mountBridge, parkRole, unparkRole } = await import('./submit-bridge.ts');
 
 const roleInput = {
   slug: 'test-reviewer', name: 'Reviewer', instructions: 'Review the change.',
@@ -395,6 +395,7 @@ test('an unsent pick stays armed while parked and is handed back once', () => {
     read: () => ({ roleSlug, threadId: 't1', projectId: null, text: '' }),
     prepare: async () => ({ kind: 'noop' as const }),
     commit: async () => undefined,
+    settle: () => undefined,
   });
   const first = target('developer');
   const second = target('analyst');
@@ -403,7 +404,52 @@ test('an unsent pick stays armed while parked and is handed back once', () => {
   parkRole('t1', { target: second, role: { slug: 'analyst' }, committed: null });
   assert.deepEqual([...composerTargets], [second], 'a newer pick replaces the parked one');
   assert.equal(unparkRole('t2'), null);
+  assert.equal(unparkRole('t1', first), null, 'a replaced target cannot drop the newer pick');
   assert.deepEqual(unparkRole('t1')?.role, { slug: 'analyst' });
   assert.equal(composerTargets.size, 0);
   assert.equal(unparkRole('t1'), null);
+});
+
+test('a role sent while the composer remounts is not sent again', async () => {
+  const picker = () => {
+    let pending: { roleSlug: string; threadId: string; projectId: null; text: string } | null =
+      { roleSlug: 'developer', threadId: 't1', projectId: null, text: '' };
+    return {
+      element: () => null,
+      read: () => pending,
+      prepare: async () => ({ kind: 'transition' as const, context: 'ROLE BLOCK' }),
+      commit: async () => undefined,
+      settle: (sent: { roleSlug: string | null }) => { if (pending?.roleSlug === sent.roleSlug) pending = null; },
+    };
+  };
+  const bodies: string[] = [];
+  const collapsed = picker();
+  const remounted = picker();
+  const saved = { window: globalThis.window, document: globalThis.document, location: globalThis.location };
+  const fakeWindow = { fetch: async (input: Request | string, init?: RequestInit) => {
+    bodies.push(await new Request(input, init).text());
+    if (bodies.length === 1) { unparkRole('t1'); composerTargets.add(remounted); }
+    return new Response('{}');
+  } };
+  Object.assign(globalThis, {
+    window: fakeWindow,
+    document: { addEventListener: () => undefined, removeEventListener: () => undefined },
+    location: { origin: 'http://bb.test' },
+  });
+  const unmount = mountBridge();
+  try {
+    parkRole('t1', { target: collapsed, role: null, committed: null });
+    const send = () => (fakeWindow.fetch as unknown as typeof fetch)('http://bb.test/api/v1/threads/t1/send', {
+      method: 'POST', body: JSON.stringify({ input: [{ type: 'text', text: 'hi' }] }),
+    });
+    await send();
+    await send();
+    assert.equal(bodies.filter((body) => body.includes('ROLE BLOCK')).length, 1);
+    assert.equal(bodies[0]!.includes('ROLE BLOCK'), true);
+    assert.equal(bodies.length, 2);
+  } finally {
+    unmount();
+    composerTargets.clear();
+    Object.assign(globalThis, saved);
+  }
 });
