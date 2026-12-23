@@ -14,7 +14,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
 const { default: plugin, agentRoles } = await import('./server.ts');
 const { memoryTasks } = await import('./memory-tasks.ts');
 const { parseAgentFile, serializeAgentFile } = await import('./sync.ts');
-const { route, matches, decorate } = await import('./submit-bridge.ts');
+const { route, matches, decorate, composerTargets, parkRole, unparkRole } = await import('./submit-bridge.ts');
 
 const roleInput = {
   slug: 'test-reviewer', name: 'Reviewer', instructions: 'Review the change.',
@@ -387,4 +387,23 @@ test('built-in composer submit bridge routes, matches, and decorates cleanly wit
   assert.equal((trans.input as any[])[2].text, 'Switch to Analyst.');
 
   assert.equal(decorate(req, { kind: 'noop' }), req);
+});
+
+test('an unsent pick stays armed while parked and is handed back once', () => {
+  const target = (roleSlug: string) => ({
+    element: () => null,
+    read: () => ({ roleSlug, threadId: 't1', projectId: null, text: '' }),
+    prepare: async () => ({ kind: 'noop' as const }),
+    commit: async () => undefined,
+  });
+  const first = target('developer');
+  const second = target('analyst');
+  parkRole('t1', { target: first, role: { slug: 'developer' }, committed: null });
+  assert.equal(composerTargets.has(first), true);
+  parkRole('t1', { target: second, role: { slug: 'analyst' }, committed: null });
+  assert.deepEqual([...composerTargets], [second], 'a newer pick replaces the parked one');
+  assert.equal(unparkRole('t2'), null);
+  assert.deepEqual(unparkRole('t1')?.role, { slug: 'analyst' });
+  assert.equal(composerTargets.size, 0);
+  assert.equal(unparkRole('t1'), null);
 });

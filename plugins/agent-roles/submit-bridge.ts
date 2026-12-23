@@ -26,6 +26,27 @@ export type ComposerTarget = {
 
 export const composerTargets = new Set<ComposerTarget>();
 
+// On phones bb collapses a thread's composer whenever the keyboard closes, which
+// unmounts the role picker. A role that was picked but not sent yet is parked
+// here: its target stays armed, so a send from the collapsed composer still
+// applies it, and the next picker to mount for the thread takes it back.
+export type ParkedRole<R> = { target: ComposerTarget; role: R | null; committed: string | null };
+const parkedRoles = new Map<string, ParkedRole<unknown>>();
+
+export function parkRole<R>(threadId: string, parked: ParkedRole<R>): void {
+  unparkRole(threadId);
+  composerTargets.add(parked.target);
+  parkedRoles.set(threadId, parked);
+}
+
+export function unparkRole<R>(threadId: string): ParkedRole<R> | null {
+  const parked = parkedRoles.get(threadId) as ParkedRole<R> | undefined;
+  if (!parked) return null;
+  parkedRoles.delete(threadId);
+  composerTargets.delete(parked.target);
+  return parked;
+}
+
 export function route(url: string, origin: string, method: string): { threadId: string | null } | null {
   const parsed = new URL(url, origin);
   if (parsed.origin !== origin || method !== "POST") return null;
